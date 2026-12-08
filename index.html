@@ -116,7 +116,7 @@ let isHolding = false;
 let player = {
     x: 150,
     y: 250,
-    size: 30,
+    size: 34,
     vy: 0,
     gravity: 0.82,
     jumpForce: -13.2,
@@ -127,7 +127,6 @@ let player = {
 
 let particles = [];
 
-// Clean level mapping with fixed block elevations
 const levelObjects = [
     { type: 'spike', x: 500, y: 320, w: 30, h: 30 },
     { type: 'spike', x: 750, y: 320, w: 30, h: 30 },
@@ -220,7 +219,7 @@ function createExplosion(x, y) {
             vx: (Math.random() - 0.5) * 12,
             vy: (Math.random() - 0.5) * 12,
             size: Math.random() * 6 + 2,
-            color: Math.random() > 0.4 ? "#00ffcc" : "#00ff66",
+            color: Math.random() > 0.4 ? "#00ff66" : "#00ffff",
             life: 35
         });
     }
@@ -230,23 +229,74 @@ function update() {
     if (gameState !== "PLAYING") return;
 
     let speed = 6;
-    cameraX += speed;
-    player.x += speed;
 
     if (player.mode === "cube") {
+        player.x += speed;
+        cameraX += speed;
+
+        let onAnyBlock = false;
+
+        levelObjects.forEach(obj => {
+            if (obj.type === 'block' || obj.type === 'block_ship') {
+                if (
+                    player.x + player.size > obj.x + 4 &&
+                    player.x < obj.x + obj.w &&
+                    player.y + player.size > obj.y + 4 &&
+                    player.y < obj.y + obj.h
+                ) {
+                    triggerDeath();
+                }
+            }
+        });
+
         player.vy += player.gravity;
         player.y += player.vy;
         player.rotation += 8.5;
 
-        // Ground collision
+        levelObjects.forEach(obj => {
+            if (obj.type === 'spike') {
+                if (
+                    player.x + player.size - 6 > obj.x &&
+                    player.x + 6 < obj.x + obj.w &&
+                    player.y + player.size > obj.y - 4 &&
+                    player.y < obj.y + obj.h
+                ) {
+                    triggerDeath();
+                }
+            } else if (obj.type === 'block') {
+                if (
+                    player.x + player.size > obj.x &&
+                    player.x < obj.x + obj.w &&
+                    player.y + player.size >= obj.y &&
+                    player.y + player.size - player.vy <= obj.y + 12 &&
+                    player.vy >= 0
+                ) {
+                    player.y = obj.y - player.size;
+                    player.vy = 0;
+                    onAnyBlock = true;
+                    player.rotation = Math.round(player.rotation / 90) * 90;
+                }
+            } else if (obj.type === 'portal_ship') {
+                if (player.x + player.size > obj.x && player.x < obj.x + obj.w && player.y + player.size > obj.y && player.y < obj.y + obj.h) {
+                    player.mode = "ship";
+                    obj.x = -9999;
+                }
+            } else if (obj.type === 'portal_cube') {
+                if (player.x + player.size > obj.x && player.x < obj.x + obj.w && player.y + player.size > obj.y && player.y < obj.y + obj.h) {
+                    player.mode = "cube";
+                    obj.x = -9999;
+                }
+            }
+        });
+
         if (player.y >= 320 - player.size) {
             player.y = 320 - player.size;
             player.vy = 0;
-            player.grounded = true;
+            onAnyBlock = true;
             player.rotation = Math.round(player.rotation / 90) * 90;
-        } else {
-            player.grounded = false;
         }
+
+        player.grounded = onAnyBlock;
 
         if (player.grounded && Math.random() < 0.3) {
             particles.push({
@@ -255,7 +305,11 @@ function update() {
                 size: 4, color: "#ffffff", life: 12
             });
         }
+
     } else if (player.mode === "ship") {
+        player.x += speed;
+        cameraX += speed;
+
         if (isHolding) {
             player.vy -= 0.58;
             player.rotation = -14;
@@ -268,55 +322,29 @@ function update() {
         if (player.y < 50) { player.y = 50; player.vy = 0; }
         if (player.y > 320 - player.size) { player.y = 320 - player.size; player.vy = 0; }
 
+        levelObjects.forEach(obj => {
+            let hitW = obj.w || 30;
+            let hitH = obj.h || 30;
+            if (
+                player.x < obj.x + hitW &&
+                player.x + player.size > obj.x &&
+                player.y < obj.y + hitH &&
+                player.y + player.size > obj.y
+            ) {
+                if (obj.type.includes('spike') || obj.type === 'block_ship') {
+                    triggerDeath();
+                } else if (obj.type === 'portal_cube') {
+                    player.mode = "cube";
+                    obj.x = -9999;
+                }
+            }
+        });
+
         particles.push({
             x: player.x, y: player.y + player.size / 2,
             vx: -5 - Math.random() * 2, vy: (Math.random() - 0.5) * 1.5,
             size: Math.random() * 5 + 2, color: "#ffaa00", life: 15
         });
-    }
-
-    // Fixed collision logic: Precise top landing support
-    let prevGrounded = player.grounded;
-    player.grounded = false;
-
-    levelObjects.forEach(obj => {
-        let hitW = obj.w;
-        let hitH = obj.h;
-
-        // Bounding check with small tolerance to prevent unfair side-deaths
-        if (
-            player.x + 4 < obj.x + hitW &&
-            player.x + player.size - 4 > obj.x &&
-            player.y < obj.y + hitH &&
-            player.y + player.size > obj.y
-        ) {
-            if (obj.type.includes('spike')) {
-                triggerDeath();
-            } else if (obj.type === 'block' || obj.type === 'block_ship') {
-                // If cube is falling downwards onto the upper section of a block
-                if (player.mode === "cube" && player.vy >= 0 && player.y + player.size - player.vy <= obj.y + 10) {
-                    player.y = obj.y - player.size;
-                    player.vy = 0;
-                    player.grounded = true;
-                    player.rotation = Math.round(player.rotation / 90) * 90;
-                } else {
-                    triggerDeath();
-                }
-            } else if (obj.type === 'portal_ship') {
-                player.mode = "ship";
-                obj.x = -9999;
-            } else if (obj.type === 'portal_cube') {
-                player.mode = "cube";
-                obj.x = -9999;
-            }
-        }
-    });
-
-    // Fall back to ground if walking off a platform
-    if (!player.grounded && player.y >= 320 - player.size) {
-        player.y = 320 - player.size;
-        player.vy = 0;
-        player.grounded = true;
     }
 
     for (let i = particles.length - 1; i >= 0; i--) {
@@ -350,7 +378,6 @@ function draw() {
     ctx.fillStyle = player.mode === "ship" ? "#330522" : "#080822";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Background grid
     ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
     ctx.lineWidth = 1;
     let gridOffset = cameraX % 50;
@@ -361,7 +388,6 @@ function draw() {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
     }
 
-    // Floor and Ceiling Lines
     ctx.strokeStyle = player.mode === "ship" ? "#ff00aa" : "#00ffcc";
     ctx.lineWidth = 4;
     ctx.shadowBlur = 15;
@@ -373,7 +399,6 @@ function draw() {
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Map Elements
     levelObjects.forEach(obj => {
         let screenX = obj.x - cameraX;
         if (screenX > -100 && screenX < canvas.width + 100) {
@@ -424,22 +449,43 @@ function draw() {
         ctx.fillRect(p.x - cameraX, p.y, p.size, p.size);
     });
 
+    // --- AUTHENTIC GEOMETRY DASH ICON RENDERER ---
     if (gameState === "PLAYING") {
         ctx.save();
         let playerScreenX = player.x - cameraX;
         ctx.translate(playerScreenX + player.size / 2, player.y + player.size / 2);
         ctx.rotate((player.rotation * Math.PI) / 180);
 
-        ctx.fillStyle = "#00ff66";
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = "#00ff66";
-        
         if (player.mode === "cube") {
+            // Thick black border boundary outline
+            ctx.fillStyle = "#000000";
+            ctx.fillRect(-player.size / 2 - 2, -player.size / 2 - 2, player.size + 4, player.size + 4);
+
+            // Outer primary color (Neon Green)
+            ctx.fillStyle = "#00ff66";
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#00ff66";
             ctx.fillRect(-player.size / 2, -player.size / 2, player.size, player.size);
-            ctx.fillStyle = "#111";
-            ctx.fillRect(-player.size / 4, -player.size / 4, player.size / 2, player.size / 2);
+
+            // Inner secondary color (Dark Blue face zone)
+            ctx.fillStyle = "#0d1b2a";
+            ctx.fillRect(-player.size / 3.5, -player.size / 3.5, player.size / 1.75, player.size / 1.75);
+
+            // Iconic Face Eyes (White lines)
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(-player.size / 4, -player.size / 5, 4, 8);
+            ctx.fillRect(player.size / 4 - 4, -player.size / 5, 4, 8);
+
+            // Iconic Face Mouth (White line)
+            ctx.fillRect(-player.size / 5, player.size / 8, player.size / 2.5, 3);
         } else {
-            ctx.fillRect(-player.size / 2, -player.size / 3, player.size * 1.2, player.size / 1.5);
+            // Ship mode rendering
+            ctx.fillStyle = "#00ff66";
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#00ff66";
+            ctx.fillRect(-player.size / 2, -player.size / 3, player.size * 1.3, player.size / 1.5);
+            ctx.fillStyle = "#ffcc00"; // Window cockpit detail
+            ctx.fillRect(0, -player.size / 5, 8, 8);
         }
         ctx.restore();
     }
