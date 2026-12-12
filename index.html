@@ -239,7 +239,6 @@ function update() {
         // Check horizontal crashes into block walls
         levelObjects.forEach(obj => {
             if (obj.type === 'block' || obj.type === 'block_ship') {
-                // If player is running right into the side of a block (not on top of it)
                 if (
                     player.x + player.size > obj.x + 3 &&
                     player.x < obj.x + 6 &&
@@ -259,18 +258,8 @@ function update() {
         let onGround = false;
 
         levelObjects.forEach(obj => {
-            if (obj.type === 'spike') {
-                // Precise spike collision hitboxes
-                if (
-                    player.x + player.size - 8 > obj.x &&
-                    player.x + 8 < obj.x + obj.w &&
-                    player.y + player.size > obj.y - 2 &&
-                    player.y < obj.y + obj.h
-                ) {
-                    triggerDeath();
-                }
-            } else if (obj.type === 'block') {
-                // Perfect top-landing check (ignores side walls when landing from above)
+            if (obj.type === 'block') {
+                // Perfect top-landing check
                 if (
                     player.x + player.size > obj.x + 4 &&
                     player.x < obj.x + obj.w - 4 &&
@@ -305,6 +294,36 @@ function update() {
         }
 
         player.grounded = onGround;
+
+        // --- 3. SPIKE CHECK (ONLY IF NOT STANDING SAFELY ON A BLOCK) ---
+        levelObjects.forEach(obj => {
+            if (obj.type === 'spike') {
+                let hitBySpike = (
+                    player.x + player.size - 8 > obj.x &&
+                    player.x + 8 < obj.x + obj.w &&
+                    player.y + player.size > obj.y - 2 &&
+                    player.y < obj.y + obj.h
+                );
+
+                // If we hit a spike, check if we are safely standing on a block right above it
+                if (hitBySpike) {
+                    let safeOnBlock = false;
+                    if (player.grounded) {
+                        // Check if a block is directly beneath us protecting us from this spike
+                        levelObjects.forEach(block => {
+                            if (block.type === 'block' && 
+                                player.x + player.size > block.x && player.x < block.x + block.w &&
+                                Math.abs((player.y + player.size) - block.y) < 2) {
+                                safeOnBlock = true;
+                            }
+                        });
+                    }
+                    if (!safeOnBlock) {
+                        triggerDeath();
+                    }
+                }
+            }
+        });
 
         if (player.grounded && Math.random() < 0.3) {
             particles.push({
